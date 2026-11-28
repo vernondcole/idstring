@@ -29,7 +29,7 @@ from collections.abc import Callable
 import functools
 
 __author__ = "Vernon Cole <vernondcole@gmail.com>"
-__version__ = "2.1.5"
+__version__ = "2.2.0"
 
 # -- a short calling sample -- real code would use a better storage method ---------
 #- import pickle, idstring
@@ -92,6 +92,15 @@ class _class_or_instance_method:
 
 # define the characters which may legally appear in an idString
 DEFAULT_ALPHABET = "0123456789ABCDEFGHJKLMNPRSTUVWXY"
+
+# a 64 character, case-sensitive alphabet: 0-9, A-Z, a-z, "-" and "_" (the URL-safe base64 characters).
+# Every character is in the GSM 03.38 (7-bit) SMS basic character set, so IDs survive SMS text messages,
+# URLs and file names without escaping. Each character carries 6 bits (the default alphabet carries 5).
+# NOTE: the characters are in counting order (digits first, like DEFAULT_ALPHABET), NOT in RFC 4648 order.
+# Because the alphabet is case-sensitive, use it with case_shift=None, for example:
+#     IDstring(seed='0aZ', alphabet=idstring.BASE64_ALPHABET, case_shift=None)
+# It includes look-alike characters (0/O, 1/l/I), so it is best for IDs which are machine-read, not hand-typed.
+BASE64_ALPHABET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
 
 # create a list of George Carlan's "the seven words you can't say on T.V."
 # plus a few extras, but ignoring those with an "I" in them, since the default ALPHABET has no "I"
@@ -251,11 +260,14 @@ class IDstring(str):
                 wherebad = next_upped.find(bad_word) + len(bad_word)
                 try: staticlen = len(self.host) + checksum_size
                 except AttributeError: staticlen = 1
-                wherebad = min(len(next_value) - staticlen, wherebad) - checksum_size  # change the seed, not the checksum character itself
+                # the last letter of the bad word, or the last letter of the seed if the word runs into the host
+                # or checksum (we change the seed, never the host or the checksum character itself)
+                wherebad = min(len(next_value) - staticlen, wherebad) - 1
                 c = next_value[wherebad]  # find the digit for last changeable letter of the bad word
                 next_index = self.alphabet.find(c) + 1       # and increment it
                 if next_index < len(self.alphabet):  # if the bad word does not end in 'Y'
-                    next_root = next_value[:wherebad] + self.alphabet[next_index] + next_value[wherebad+1:-1]
+                    root_end = len(next_value) - checksum_size  # drop the old checksum character (if there is one)
+                    next_root = next_value[:wherebad] + self.alphabet[next_index] + next_value[wherebad+1:root_end]
                     next_value = _checksum(next_root, self.hash, self.alphabet)
                 else:
                     next_value = self._run_factory()  # will this ever happen?
@@ -312,7 +324,7 @@ class IDstring(str):
             raise TypeError('sumcheck() needs a string to check when called on the class')
         hash = '' if hash is _UNSET else hash
         alphabet = None if alphabet is _UNSET else alphabet
-        case_shift = None if case_shift is _UNSET else case_shift
+        case_shift = DEFAULT_CASE_SHIFT if case_shift is _UNSET else case_shift
         return _sumcheck(s, hash, alphabet, case_shift)
 
 
@@ -369,12 +381,13 @@ def _checksum(s, hash='', alphabet=''):   #w
     #w And the function to validate a string (with the check character as the last character) is:
     #w
     #w function bool ValidateCheckCharacter(string input) {
-def _sumcheck(s, hash='', alphabet=None, case_shift=None):
-        """idstring.sumcheck(S: IDSTRING) --> True is checksum is valid"""
+def _sumcheck(s, hash='', alphabet=None, case_shift=DEFAULT_CASE_SHIFT):
+        """idstring.sumcheck(S: IDSTRING) --> True is checksum is valid
+        case_shift=None means do not shift case (the same meaning as when creating an IDstring)"""
         if not alphabet:
             alphabet = IDstring.ALPHABET
         if case_shift is None:
-            case_shift = DEFAULT_CASE_SHIFT
+            case_shift = noshift
         if hash is None:  # if checksums are not in use. . .
             for c in case_shift(s):  # just check for valid characters
                 if c not in alphabet:
