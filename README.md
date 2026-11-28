@@ -38,6 +38,15 @@ class IDstring generates (and checks) alphanumeric serial number strings with a 
   my_id.sumcheck() checks the instance using its own hash, alphabet and case_shift;
   each new IDstring factory gets its own .context dictionary (they had been sharing one).
 * Tests now run automatically on GitHub Actions for every pull request.
+* Version 2.2.0:
+* New constant `idstring.BASE64_ALPHABET`: 64 case-sensitive characters (0-9, A-Z, a-z, "-" and "_"),
+  all from the GSM 03.38 SMS basic character set, so IDs can be sent by SMS text and used in URLs without escaping.
+  Each character carries 6 bits instead of 5. Use it with `case_shift=None`, for example:
+  `IDstring(seed='0aZ', alphabet=idstring.BASE64_ALPHABET, case_shift=None)`.
+  It includes look-alike characters (0/O, 1/l/I), so it is best for machine-read IDs.
+* Bug fix: with checksums turned off (hash=None), the dirty word filter could crash or drop a character.
+* Bug fix: `IDstring.sumcheck(s, case_shift=None)` now means "do not shift case" (it used to upper-case),
+  the same meaning as when creating an IDstring.
 
 ### operation:
 IDstring extends the built-in str class, using an __ADD__ method which accepts the integer ONE.

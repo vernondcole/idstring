@@ -313,5 +313,100 @@ class Test12(unittest.TestCase):
         self.assertIn('Invalid seed', str(cm.exception))
 
 
+class Test13(unittest.TestCase):
+    # the 64 character BASE64_ALPHABET (version 2.2.0)
+    B64 = idstring.BASE64_ALPHABET
+
+    def test13a_alphabet(self):
+        self.assertEqual(len(self.B64), 64)
+        self.assertEqual(len(set(self.B64)), 64)  # no duplicates
+        self.assertIs(idstring.BASE64_ALPHABET, idstring.idstring.BASE64_ALPHABET)  # exported by the package
+        # every character must be in the GSM 03.38 basic character set (no escape sequences) for SMS
+        gsm_basic = ('@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞ\x1bÆæßÉ !"#¤%&\'()*+,-./0123456789:;<=>?'
+                     '¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà')
+        self.assertEqual(len(gsm_basic), 128)
+        for c in self.B64:
+            self.assertIn(c, gsm_basic)
+
+    def test13b_increment_keeps_case(self):
+        f = IDstring(seed='0aZ', alphabet=self.B64, case_shift=None, hash=None)
+        assertion(f, '0aZ')
+        assertion(f + 1, '0aa')  # 'Z' is followed by 'a'
+        assertion(IDstring(seed='0z', alphabet=self.B64, case_shift=None, hash=None) + 1, '0-')
+        assertion(IDstring(seed='0-', alphabet=self.B64, case_shift=None, hash=None) + 1, '0_')
+
+    def test13c_carry(self):
+        f = IDstring(seed='0_', alphabet=self.B64, case_shift=None, hash=None)
+        assertion(f + 1, '10')  # '_' is the last character, so it carries
+        f = IDstring(seed='__', alphabet=self.B64, case_shift=None, hash=None)
+        assertion(f + 1, '100')  # carry out of the top digit adds a '1', as with the default alphabet
+
+    def test13d_checksum(self):
+        f = IDstring(seed='Ab9-x', host='Zz', alphabet=self.B64, case_shift=None)
+        self.assertTrue(f.sumcheck())
+        self.assertEqual(f.get_seed(), 'Ab9-x')
+        g = f + 1
+        assertion(g, IDstring.checksum('Ab9-yZz', alphabet=self.B64))
+        self.assertTrue(g.sumcheck())
+        # the round trip through a plain string works
+        self.assertEqual(IDstring(str(g), host='Zz', alphabet=self.B64, case_shift=None), g)
+        # a case change is a different character, so it must fail the checksum
+        self.assertFalse(IDstring.sumcheck(str(f).swapcase(), alphabet=self.B64, case_shift=None))
+
+    def test13e_checksum_detects_errors(self):
+        # every single-character substitution, and every swap of unlike neighbours, must be detected
+        # (except swapping the first and last characters of the alphabet, as with any Luhn mod N)
+        for seed in ['0aZ-_', 'Hello_World', 'z9-Q0']:
+            good = str(IDstring(seed=seed, alphabet=self.B64, case_shift=None))
+            for i, should_be in enumerate(good):
+                for c in self.B64:
+                    if c != should_be:
+                        bad = good[:i] + c + good[i+1:]
+                        self.assertFalse(IDstring.sumcheck(bad, alphabet=self.B64, case_shift=None), bad)
+            for i in range(len(good) - 1):
+                a, b = good[i], good[i+1]
+                if a != b and {a, b} != {self.B64[0], self.B64[-1]}:
+                    bad = good[:i] + b + a + good[i+2:]
+                    self.assertFalse(IDstring.sumcheck(bad, alphabet=self.B64, case_shift=None), bad)
+
+    def test13f_dirty_words_any_case(self):
+        # the dirty word filter is case independent, so mixed-case words are skipped too
+        for seed, expected in [('0dCasr', '0dCast'),   # '0dCass' is skipped
+                               ('0bAsr', '0bAst'),     # '0bAss' is skipped
+                               ('0FuCj', '0FuCl')]:    # '0FuCk' is skipped
+            f = IDstring(seed=seed, alphabet=self.B64, case_shift=None, hash=None)
+            x = f + 1
+            assertion(x, expected)
+            for bad_word in IDstring.DIRTY_WORDS:
+                self.assertNotIn(bad_word, str(x).upper())
+
+
+class Test14(unittest.TestCase):
+    # regression tests for bugs found while adding BASE64_ALPHABET (version 2.2.0)
+
+    def test14a_dirty_word_at_end_without_checksum(self):
+        # with hash=None, a bad word at the very end of the id used to raise IndexError
+        x = IDstring(seed='0ASR', hash=None) + 1  # next would be '0ASS'
+        assertion(x, '0AST')
+
+    def test14b_dirty_word_in_middle_without_checksum(self):
+        # with hash=None, the filter used to change the wrong character and drop the last one
+        x = IDstring(seed='ASRY', hash=None) + 1  # next would be 'ASS0'
+        assertion(x, 'AST0')
+
+    def test14c_dirty_word_with_host_without_checksum(self):
+        x = IDstring(seed='0ASR', host='12', hash=None) + 1  # next would be '0ASS12'
+        assertion(x, '0AST12')
+        self.assertEqual(x.get_seed(), '0AST')
+
+    def test14d_class_sumcheck_case_shift_none(self):
+        # case_shift=None means "do not shift case", the same as when creating an IDstring
+        self.assertFalse(IDstring.sumcheck('ab', hash=None, alphabet='AB', case_shift=None))
+        self.assertTrue(IDstring.sumcheck('AB', hash=None, alphabet='AB', case_shift=None))
+        # leaving case_shift out still uses the default (upper case)
+        self.assertTrue(IDstring.sumcheck('ab', hash=None, alphabet='AB'))
+        self.assertTrue(IDstring.sumcheck('testme2k'))
+
+
 if __name__ == "__main__":
     unittest.main()
