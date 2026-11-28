@@ -3,6 +3,7 @@ name = 'idstring'
 description = 'A Python package to create unique, checksummed serial-number strings.'
 authors = [{name = 'Vernon Cole'},{email = "vernondcole@gmail.com"}]
 dependencies = []
+requires-python = ">=3.11"
 dynamic = ['version']  # set from __version__ in idstring.py
 keywords = ["serial number", "string", "checksum", "Luhn", "increment"]
 classifiers = [

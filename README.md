@@ -32,6 +32,12 @@ class IDstring generates (and checks) alphanumeric serial number strings with a 
 * The wonky 5-bit binary conversion functions, which only worked with the default alphabet, have been removed.
 * Version 2.1:
 * adds a .context dictionary to the IDstring object which a seedstore method can use to store its operating context.
+* Version 2.1.5:
+* Requires Python 3.11 or newer. (Users of older Pythons will continue to get version 2.1.4.)
+* Bug fixes: the .value property now returns the string; IDstring(existing_id) copies the host of an id which has one;
+  my_id.sumcheck() checks the instance using its own hash, alphabet and case_shift;
+  each new IDstring factory gets its own .context dictionary (they had been sharing one).
+* Tests now run automatically on GitHub Actions for every pull request.
 
 ### operation:
 IDstring extends the built-in str class, using an __ADD__ method which accepts the integer ONE.
