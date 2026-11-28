@@ -44,7 +44,7 @@ So, in short, you can generate serial numbers like this:
         serial += 1  # Increments the string & generates a new checksum.
         print(serial)
 
-Gives a result series which starts with "1Y3R9CB" and loops 925,386 times, ending with:
+Starting from "1Y3R9CB" (the seed plus its check digit), the loop runs 925,387 times, ending with:
 ```
 1YYYYVA
 1YYYYW8
@@ -60,7 +60,7 @@ The actual code for a new leading digit is: "carry_digit = '1' if self.alphabet[
 The "Luhn mod N" algorithm is used (unless disabled) to add another digit (from the same alphabet) as a check digit.
 
 The routine will automatically skip over patterns which contain substrings matching a list of "Dirty Words."
-The above example should have been expected to produce 95396 results, but skipped 10 objectionable values.
+Without that filter, the above example would have produced 925,396 results; the filter skipped 9 objectionable values.
 
 You can override the supplied alphabet and objectionable word lists. Alternate alphabets overflow correctly.
 
