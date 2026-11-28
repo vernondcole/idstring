@@ -255,5 +255,63 @@ class Test10(unittest.TestCase):
         assertion(f, 'aaaaa')
 
 
+class Test12(unittest.TestCase):
+    # regression tests for version 2.1.5 fixes
+
+    def test12a_value(self):
+        # the .value property returns the string value
+        f = IDstring(seed='90A', host='1234')
+        self.assertEqual(f.value, '90A1234A')
+        self.assertIs(type(f.value), str)
+
+    def test12b_clone_inherits_host(self):
+        # cloning an IDstring which has a host should not require repeating the host
+        f = IDstring(seed='90A', host='1234')
+        g = IDstring(f)
+        assertion(g, '90A1234A')
+        self.assertEqual(g.host, '1234')
+        self.assertEqual(g.get_seed(), '90A')
+        assertion(g + 1, '90B12348')
+        # supplying the same host is still fine
+        assertion(IDstring(f, host='1234'), '90A1234A')
+
+    def test12c_clone_wrong_host(self):
+        f = IDstring(seed='90A', host='1234')
+        with self.assertRaises(InvalidIdError) as cm:
+            IDstring(f, host='5678')
+        self.assertIn('90A1234A', str(cm.exception))  # message names the id (not "None")
+
+    def test12d_instance_sumcheck(self):
+        # sumcheck() called on an instance checks that instance, using its own settings
+        self.assertTrue(IDstring(seed='90A', host='1234').sumcheck())
+        self.assertTrue(IDstring(seed='90A', host='1234', hash='0').sumcheck())
+        self.assertTrue(IDstring(seed='abc', alphabet='abcd', case_shift=str.lower).sumcheck())
+        self.assertTrue(IDstring(seed='5GA', hash=None).sumcheck())
+        # an explicitly supplied argument still overrides the instance's setting
+        self.assertFalse(IDstring(seed='90A', hash='0').sumcheck(hash='XX'))
+        # an instance can still be used to check some other string
+        self.assertTrue(IDstring(seed='90A').sumcheck('TESTME2K'))
+        # calling on the class without a string is an error
+        self.assertRaises(TypeError, IDstring.sumcheck)
+
+    def test12e_context_not_shared(self):
+        # each new factory gets its own context dictionary
+        a = IDstring(seed='AAA')
+        b = IDstring(seed='BBB')
+        a.context['x'] = 1
+        self.assertEqual(b.context, {})
+        # but the context follows a factory as it is incremented
+        a2 = a + 1
+        self.assertIs(a2.context, a.context)
+        # and a supplied context is used as given
+        mine = {'conn': None}
+        self.assertIs(IDstring(seed='CCC', context=mine).context, mine)
+
+    def test12f_bad_seed_type(self):
+        with self.assertRaises(InvalidIdError) as cm:
+            IDstring(seed=123)
+        self.assertIn('Invalid seed', str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

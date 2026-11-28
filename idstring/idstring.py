@@ -26,9 +26,10 @@ The string is initialized using a five-argument call like; idstring.IDstring(IDs
 #   http://www.gnu.org/copyleft/lgpl.html
 #
 from collections.abc import Callable
+import functools
 
 __author__ = "Vernon Cole <vernondcole@gmail.com>"
-__version__ = "2.1.4"
+__version__ = "2.1.5"
 
 # -- a short calling sample -- real code would use a better storage method ---------
 #- import pickle, idstring
@@ -51,7 +52,7 @@ __version__ = "2.1.4"
 #-    raise Warning('Caution: IDstring storage not found -- your system may be broken')
 #-
 #- # initialize the idString factory with the saved values
-#- present_id = idstring.idString(seed=my_seed_memory['seed'], host=my_seed_memory['host'], my_seedstore)
+#- present_id = idstring.IDstring(seed=my_seed_memory['seed'], host=my_seed_memory['host'], seedstore=my_seedstore)
 #-
 #- while I_am_still_working:
 #-    some_patient_data = some_kind_of_input()
@@ -74,6 +75,20 @@ def noshift(s):
     return s
 
 DEFAULT_CASE_SHIFT = str.upper
+
+_UNSET = object()  # marks an argument which the caller did not supply
+
+
+class _class_or_instance_method:
+    """like @classmethod, but the decorated function also receives the instance (or None if called on the class)"""
+    def __init__(self, func):
+        self.func = func
+
+    def __get__(self, instance, owner=None):
+        @functools.wraps(self.func)
+        def bound(*args, **kwargs):
+            return self.func(owner, instance, *args, **kwargs)
+        return bound
 
 # define the characters which may legally appear in an idString
 DEFAULT_ALPHABET = "0123456789ABCDEFGHJKLMNPRSTUVWXY"
@@ -108,29 +123,17 @@ class IDstring(str):
         raise NotImplementedError('This method has been deprecated.')
 
 
-    def _check_host(self, host):
-        try:
-            h = self.host
-            if len(host) != len(h):
-                raise   InvalidIdError(f'New host examples must be same length as defined host field "{h}"')
-            case_shift = self.case_shift
-            d = case_shift(str(host).strip())
-            for c in d:
-                if not c in self.alphabet:
-                    raise InvalidIdError('Incorrect character "%s" in "%s"' % (c, d))
-            return d
-        except AttributeError:
-            return host
-
     @staticmethod
     def __new__(cls, idstr=None, seed=None, host='', seedstore=None, hash='', alphabet=None,
-                case_shift=DEFAULT_CASE_SHIFT, no_check=False, context={}):
+                case_shift=DEFAULT_CASE_SHIFT, no_check=False, context=None):
         """
         :S - an existing legal idString, or None
         :seed - the seed string for a new factory [ignored unless S is None]
         :host - the host portion for a new idString factory, len(host) will set host length for factory
+                when cloning an existing IDstring, the host may be omitted (it is copied from the original)
         :seedstore - a seed preservation function for the new factory
         :context - a dictionary of things reserved for seedstore to use, internal to seedstore
+                (a new empty dictionary is created for each new factory if none is supplied)
         :hash - an additional string to alter the calculation of the check digit for diverse projects
                 pass hash=None to turn off checksum testing and creation. Makes this module dumb.
         :case_shift - function to apply to input strings. one of str.upper str.lower or None
@@ -143,12 +146,14 @@ class IDstring(str):
             if host:
                 host = case_shift(host)
         except TypeError:
-            IdStringError(f'Invalid seed "{seed}" or host "{host}" argument')
+            raise InvalidIdError(f'Invalid seed "{seed}" or host "{host}" argument') from None
         alphabet = alphabet or IDstring.ALPHABET
         value = None
         if isinstance(idstr, cls):
-            if host != idstr.host:
-                raise InvalidIdError(f'Cannot use host "{host}" with id "{value}"')
+            if not host:  # host was not supplied, so keep the original's host
+                host = idstr.host
+            elif host != idstr.host:
+                raise InvalidIdError(f'Cannot use host "{host}" with id "{idstr}" (its host is "{idstr.host}")')
             if seed is None:  # making a clone
                 value = str(idstr)
                 seed = idstr._seed
@@ -182,7 +187,7 @@ class IDstring(str):
             if not isinstance(seedstore, Callable):
                 raise IdStringError ('seedstore "%s" is not Callable' % repr(seedstore))
         new.seedstore = seedstore
-        new.context = context
+        new.context = {} if context is None else context
         new.case_shift = case_shift
         return new
 
@@ -279,7 +284,7 @@ class IDstring(str):
 
     @property
     def value(self):
-        str(self)
+        return str(self)
 
     def __repr__(self):
         return "idString('%s')" % str(self)    # reveal what's inside
@@ -290,10 +295,24 @@ class IDstring(str):
         return _checksum(s, hash, alphabet)
 
 
-    @classmethod
-    def sumcheck(cls, s=None, hash='', alphabet=None, case_shift=None):
-        if s is None:  # called as an instance method
-            s = str(cls)
+    @_class_or_instance_method
+    def sumcheck(cls, self, s=None, hash=_UNSET, alphabet=_UNSET, case_shift=_UNSET):
+        """True if the checksum of s is valid.
+
+        IDstring.sumcheck('TESTME2K') checks a string using the default (or supplied) hash, alphabet and case_shift.
+        my_id.sumcheck() checks my_id itself, using its own hash, alphabet and case_shift
+        (unless they are supplied as arguments).
+        """
+        if s is None and self is not None:  # called as an instance method: check this instance
+            s = str(self)
+            hash = self.hash if hash is _UNSET else hash
+            alphabet = self.alphabet if alphabet is _UNSET else alphabet
+            case_shift = self.case_shift if case_shift is _UNSET else case_shift
+        if s is None:
+            raise TypeError('sumcheck() needs a string to check when called on the class')
+        hash = '' if hash is _UNSET else hash
+        alphabet = None if alphabet is _UNSET else alphabet
+        case_shift = None if case_shift is _UNSET else case_shift
         return _sumcheck(s, hash, alphabet, case_shift)
 
 
